@@ -2,7 +2,9 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { MapPin, Truck, TrendingUp, Star, Navigation, IndianRupee, Loader2, Wheat, ChevronRight, CheckCircle2, Phone, User, Clock, Map as MapIcon, ExternalLink } from "lucide-react";
 import { Map, Marker, ZoomControl } from "pigeon-maps";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { logisticsApi } from "@/lib/api";
+import { getApiError } from "@/context/AuthContext";
 
 const fadeUp = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.45 } } };
 
@@ -107,10 +109,11 @@ function fmt(n: number) { return "₹" + n.toLocaleString("en-IN", { maximumFrac
 // ── Main Component ───────────────────────────────────────────────────────────
 export default function Logistics() {
   const { state } = useLocation();
-  const navigate = useNavigate();
   
   // Data passed from Fathom Layer
   const fathomResult: FathomResult | null = state?.fathomResult || null;
+  const [standaloneCrops, setStandaloneCrops] = useState<{ name: string }[]>([]);
+  const [selectedStandaloneCrop, setSelectedStandaloneCrop] = useState<string>("Wheat");
 
   // Form State
   const [lat, setLat] = useState<number | null>(state?.lat || null);
@@ -129,9 +132,14 @@ export default function Logistics() {
   const [selectedMandi, setSelectedMandi] = useState<MandiResult | null>(null);
 
   useEffect(() => {
-    // If no fathom result, redirect or handle graceful empty state.
     if (!fathomResult) {
-       // Just showing empty state for now.
+      logisticsApi.getCrops()
+        .then(({ data }) => {
+          const list = data?.data?.crops || [];
+          setStandaloneCrops(list);
+          if (list.length > 0) setSelectedStandaloneCrop(list[0].name);
+        })
+        .catch(() => {});
     }
   }, [fathomResult]);
 
@@ -166,44 +174,47 @@ export default function Logistics() {
   };
 
   const handleOptimize = async () => {
-    if (!fathomResult || fathomResult.allocations.length === 0) {
-      setError("No crop allocations found from Fathom Layer. Please run the Fathom optimizer first.");
-      return;
-    }
     if (lat === null || lon === null) {
       setError("Please detect your GPS location first.");
       return;
     }
-    
+
+    const allocations: CropAllocation[] = fathomResult?.allocations?.length
+      ? fathomResult.allocations
+      : [
+          {
+            crop: selectedStandaloneCrop,
+            icon: "🌾",
+            color: "#00e87a",
+            acres: 5,
+            cost: 0,
+            revenue: 0,
+            profit: 0,
+            margin_pct: 0,
+            pct_of_land: 100,
+          },
+        ];
+
     setLoading(true);
     setError(null);
     setSelectedMandi(null);
 
     try {
-      const res = await fetch("http://localhost:5000/api/logistics/optimize", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          lat,
-          lon,
-          allocations: fathomResult.allocations,
-          quantity_qtl: parseFloat(quantityQtl),
-          radius_km: parseFloat(radiusKm),
-        })
+      const { data } = await logisticsApi.optimize({
+        lat,
+        lon,
+        allocations,
+        quantity_qtl: parseFloat(quantityQtl),
+        radius_km: parseFloat(radiusKm),
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || "Failed to optimize logistics");
-      }
 
       setResponse(data.data);
       if (data.data.results.length > 0) {
         setActiveTab(data.data.results[0].crop);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setError(err.message || "An unexpected error occurred.");
+      setError(getApiError(err));
     } finally {
       setLoading(false);
     }
@@ -235,18 +246,23 @@ export default function Logistics() {
 
       {/* Input Section */}
       <motion.div variants={fadeUp} className="rounded-2xl p-5" style={{ background: "rgb(var(--surface-container))", border: "1px solid rgba(0,232,122,0.08)" }}>
-         {!fathomResult ? (
-            <div className="text-center py-6">
-                <Wheat className="w-10 h-10 mx-auto mb-3 opacity-30" style={{ color: "#ffb955" }} />
-                <p className="text-sm mb-4" style={{ color: "rgba(186,203,186,0.6)" }}>
-                   You need a crop mix to run logistics optimization.
-                </p>
-                <button onClick={() => navigate("/fathom")} className="px-4 py-2 rounded-lg bg-white/5 text-sm font-semibold hover:bg-white/10 transition">
-                   Go to Fathom Layer
-                </button>
-            </div>
-         ) : (
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
+               {!fathomResult && (
+                 <div>
+                   <label className="block text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "rgba(186,203,186,0.5)" }}>Crop (Standalone)</label>
+                   <select
+                     value={selectedStandaloneCrop}
+                     onChange={(e) => setSelectedStandaloneCrop(e.target.value)}
+                     className="w-full h-12 rounded-xl px-3 border border-white/10 bg-black/20 text-sm font-semibold text-white outline-none"
+                   >
+                     {(standaloneCrops.length > 0 ? standaloneCrops : [{ name: "Wheat" }, { name: "Rice" }, { name: "Soybean" }, { name: "Maize" }, { name: "Cotton" }]).map((c) => (
+                       <option key={c.name} value={c.name} className="bg-[#0b1610] text-white">
+                         {c.name}
+                       </option>
+                     ))}
+                   </select>
+                 </div>
+               )}
                <div>
                   <label className="block text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "rgba(186,203,186,0.5)" }}>Your Location</label>
                   <button 
@@ -282,7 +298,9 @@ export default function Logistics() {
                   {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Optimize Mandis"}
                </button>
             </div>
-         )}
+            <p className="text-[11px] text-white/40 mt-3">
+              GPS coordinates are used only to locate nearby APMC mandis. Market prices are sourced from Agmarknet (up to 12-hour cache lag) or MSP estimates when unavailable.
+            </p>
       </motion.div>
 
       {error && (
@@ -376,29 +394,39 @@ export default function Logistics() {
                            </div>
                         </div>
 
-                        <div className="space-y-3 text-sm flex-1">
+                        <div className="space-y-2.5 text-sm flex-1">
                            <div className="flex justify-between items-center py-1 border-b border-white/5">
                               <span className="opacity-60">Gross Revenue</span>
                               <span className="font-mono text-green-400">+{fmt(selectedMandi.gross_revenue)}</span>
                            </div>
-                           <div className="flex justify-between items-center py-1">
+                           <div className="flex justify-between items-center py-0.5">
                               <span className="opacity-60 text-xs pl-2">Transport</span>
                               <span className="font-mono text-red-400 text-xs">-{fmt(selectedMandi.fee_breakdown.transport_cost_per_qtl * response.quantity_qtl)}</span>
                            </div>
-                           <div className="flex justify-between items-center py-1">
+                           <div className="flex justify-between items-center py-0.5">
                               <span className="opacity-60 text-xs pl-2">Mandi Rent</span>
                               <span className="font-mono text-red-400 text-xs">-{fmt(selectedMandi.fee_breakdown.mandi_rent_per_qtl * response.quantity_qtl)}</span>
                            </div>
-                           <div className="flex justify-between items-center py-1">
+                           <div className="flex justify-between items-center py-0.5">
                               <span className="opacity-60 text-xs pl-2">Commission</span>
                               <span className="font-mono text-red-400 text-xs">-{fmt(selectedMandi.fee_breakdown.commission_per_qtl * response.quantity_qtl)}</span>
                            </div>
-                           <div className="flex justify-between items-center py-1 border-b border-white/5 pb-2">
+                           <div className="flex justify-between items-center py-0.5 border-b border-white/5 pb-2">
                               <span className="opacity-60 text-xs pl-2">Labor/Misc</span>
                               <span className="font-mono text-red-400 text-xs">-{fmt((selectedMandi.fee_breakdown.loading_unloading_per_qtl + selectedMandi.fee_breakdown.misc_fees_per_qtl) * response.quantity_qtl)}</span>
                            </div>
+                           <div className="flex justify-between items-center py-1">
+                              <span className="opacity-70 text-xs">Mandi Net Payout</span>
+                              <span className="font-mono text-white/90 text-sm">{fmt(selectedMandi.net_revenue)}</span>
+                           </div>
+                           {selectedMandi.cultivation_cost > 0 && (
+                             <div className="flex justify-between items-center py-0.5 border-b border-white/5 pb-2">
+                                <span className="opacity-60 text-xs pl-2">Cultivation Cost (Fathom)</span>
+                                <span className="font-mono text-red-400 text-xs">-{fmt(selectedMandi.cultivation_cost)}</span>
+                             </div>
+                           )}
                            <div className="flex justify-between items-center py-1 font-bold pt-1">
-                              <span className="text-white">Net Profit</span>
+                              <span className="text-white">True Net Profit</span>
                               <span className="font-mono text-lg" style={{ color: activeCropResult.color }}>{fmt(selectedMandi.true_net_profit)}</span>
                            </div>
                         </div>
@@ -470,6 +498,12 @@ export default function Logistics() {
                            <span className="opacity-50">Fees & Rent</span>
                            <span className="font-mono text-red-400/80">-{fmt(m.fee_breakdown.total_deductions_per_qtl - m.fee_breakdown.transport_cost_per_qtl)}/qtl</span>
                         </div>
+                        {m.cultivation_cost > 0 && (
+                          <div className="flex justify-between text-xs">
+                             <span className="opacity-50">Cultivation Cost</span>
+                             <span className="font-mono text-red-400/80">-{fmt(m.cultivation_cost)}</span>
+                          </div>
+                        )}
                      </div>
 
                      <div className="pt-3 border-t border-white/5 flex justify-between items-center">
@@ -501,8 +535,10 @@ export default function Logistics() {
                            <th className="px-5 py-3 font-semibold">Mandi</th>
                            <th className="px-5 py-3 font-semibold">Distance</th>
                            <th className="px-5 py-3 font-semibold">Price/Qtl</th>
-                           <th className="px-5 py-3 font-semibold text-red-400">Total Deductions</th>
-                           <th className="px-5 py-3 font-semibold text-right text-green-400">Net Profit</th>
+                           <th className="px-5 py-3 font-semibold">Gross</th>
+                           <th className="px-5 py-3 font-semibold text-red-400">Mandi & Transport</th>
+                           <th className="px-5 py-3 font-semibold text-red-400">Cultivation</th>
+                           <th className="px-5 py-3 font-semibold text-right text-green-400">True Net Profit</th>
                            <th className="px-5 py-3 font-semibold text-right">Actions</th>
                         </tr>
                      </thead>
@@ -516,7 +552,9 @@ export default function Logistics() {
                               </td>
                               <td className="px-5 py-4 opacity-70 font-mono text-xs">{m.estimated_road_km.toFixed(0)} km</td>
                               <td className="px-5 py-4 opacity-70 font-mono text-xs">{fmt(m.modal_price_per_qtl)}</td>
+                              <td className="px-5 py-4 opacity-80 font-mono text-xs">{fmt(m.gross_revenue)}</td>
                               <td className="px-5 py-4 text-red-400/80 font-mono text-xs">-{fmt(m.total_deductions)}</td>
+                              <td className="px-5 py-4 text-red-400/80 font-mono text-xs">{m.cultivation_cost > 0 ? `-${fmt(m.cultivation_cost)}` : "—"}</td>
                               <td className="px-5 py-4 text-right font-mono font-bold" style={{ color: m.best ? "#00e87a" : "white" }}>
                                  {fmt(m.true_net_profit)}
                               </td>

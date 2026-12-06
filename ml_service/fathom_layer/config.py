@@ -93,7 +93,7 @@ class FathomConfig:
     CROP_DB: Dict[str, Dict[str, Any]] = field(default_factory=lambda: {
         "Rice": {
             "best_soils": ["Alluvial_Soil", "Yellow_Soil"],
-            "ok_soils":   ["Black_Soil", "Red_Soil", "Mountain_Soil"],
+            "ok_soils":   ["Black_Soil", "Red_Soil", "Mountain_Soil", "Laterite_Soil"],
             "cost_per_acre_inr": 8_500,
             "yield_fallback_qtl": 20.0,
             "season": "Kharif",
@@ -129,7 +129,7 @@ class FathomConfig:
         },
         "Maize": {
             "best_soils": ["Alluvial_Soil", "Red_Soil"],
-            "ok_soils":   ["Black_Soil", "Yellow_Soil", "Mountain_Soil"],
+            "ok_soils":   ["Black_Soil", "Yellow_Soil", "Mountain_Soil", "Laterite_Soil"],
             "cost_per_acre_inr": 7_000,
             "yield_fallback_qtl": 22.0,
             "season": "Kharif",
@@ -138,7 +138,7 @@ class FathomConfig:
         },
         "Groundnut": {
             "best_soils": ["Red_Soil", "Yellow_Soil", "Arid_Soil"],
-            "ok_soils":   ["Alluvial_Soil", "Black_Soil"],
+            "ok_soils":   ["Alluvial_Soil", "Black_Soil", "Laterite_Soil"],
             "cost_per_acre_inr": 9_000,
             "yield_fallback_qtl": 9.0,
             "season": "Kharif",
@@ -156,7 +156,7 @@ class FathomConfig:
         },
         "Lentils": {
             "best_soils": ["Alluvial_Soil", "Black_Soil"],
-            "ok_soils":   ["Mountain_Soil", "Yellow_Soil"],
+            "ok_soils":   ["Mountain_Soil", "Yellow_Soil", "Laterite_Soil"],
             "cost_per_acre_inr": 5_000,
             "yield_fallback_qtl": 6.0,
             "season": "Rabi",

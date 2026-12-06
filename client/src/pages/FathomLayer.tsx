@@ -1,9 +1,21 @@
 import { useState } from "react";
 import { motion } from "framer-motion";
 import { useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, Wheat, TrendingUp, IndianRupee, Leaf, Loader2, ArrowRight, Truck, Download } from "lucide-react";
+import { BarChart3, Wheat, TrendingUp, IndianRupee, Leaf, Loader2, ArrowRight, Truck, Download, AlertTriangle, Info } from "lucide-react";
+import { fathomApi } from "@/lib/api";
+import { getApiError } from "@/context/AuthContext";
 
 const fadeUp = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.45 } } };
+
+const SOIL_OPTIONS = [
+  { value: "Alluvial_Soil", label: "Alluvial Soil" },
+  { value: "Black_Soil", label: "Black Soil" },
+  { value: "Red_Soil", label: "Red Soil" },
+  { value: "Yellow_Soil", label: "Yellow Soil" },
+  { value: "Laterite_Soil", label: "Laterite Soil" },
+  { value: "Mountain_Soil", label: "Mountain Soil" },
+  { value: "Arid_Soil", label: "Arid Soil" },
+];
 
 interface CropAllocation {
   crop: string;
@@ -30,6 +42,11 @@ interface FathomResult {
   budget_inr: number;
   land_acres: number;
   location_detected?: string;
+  price_source?: string;
+  budget_exhausted?: boolean;
+  budget_shortfall_inr?: number;
+  budget_utilization_pct?: number;
+  budget_surplus_advisory?: string;
 }
 
 function fmt(n: number) { return "₹" + n.toLocaleString("en-IN", { maximumFractionDigits: 0 }); }
@@ -41,10 +58,13 @@ export default function FathomLayer() {
   const [budget, setBudget] = useState("");
   const [landSize, setLandSize] = useState("");
   
-  const [soilType] = useState(state?.soil_type || "Alluvial_Soil");
-  const [soilQuality] = useState(state?.soil_quality || 85.0);
-  const [lat] = useState(state?.lat || null);
-  const [lon] = useState(state?.lon || null);
+  const initialSoil = SOIL_OPTIONS.some((s) => s.value === state?.soil_type)
+    ? state.soil_type
+    : "Alluvial_Soil";
+  const [soilType, setSoilType] = useState(initialSoil);
+  const [soilQuality, setSoilQuality] = useState<number>(state?.soil_quality ?? 85.0);
+  const [lat] = useState<number | null>(state?.lat ?? null);
+  const [lon] = useState<number | null>(state?.lon ?? null);
 
   const [result, setResult] = useState<FathomResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -55,13 +75,8 @@ export default function FathomLayer() {
     if (!result) return;
     setDownloading(true);
     try {
-      const res = await fetch("http://localhost:8000/fathom/plan-pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(result)
-      });
-      if (!res.ok) throw new Error("Failed to generate PDF");
-      const blob = await res.blob();
+      const res = await fathomApi.downloadPlanPdf(result);
+      const blob = new Blob([res.data], { type: "application/pdf" });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -72,7 +87,7 @@ export default function FathomLayer() {
       window.URL.revokeObjectURL(url);
     } catch (err) {
       console.error(err);
-      alert("Error downloading PDF");
+      setError(getApiError(err) || "Error downloading PDF");
     } finally {
       setDownloading(false);
     }
@@ -91,28 +106,19 @@ export default function FathomLayer() {
     setError(null);
 
     try {
-      const res = await fetch("http://localhost:5000/api/fathom/recommend", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          soil_type: soilType,
-          soil_quality: soilQuality,
-          land_acres: l,
-          budget_inr: b,
-          lat,
-          lon
-        })
+      const { data } = await fathomApi.recommend({
+        soil_type: soilType,
+        soil_quality: soilQuality,
+        land_acres: l,
+        budget_inr: b,
+        lat,
+        lon,
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || "Failed to fetch recommendation");
-      }
-
       setResult(data.data);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setError(err.message || "An unexpected error occurred.");
+      setError(getApiError(err));
     } finally {
       setLoading(false);
     }
@@ -133,15 +139,33 @@ export default function FathomLayer() {
         </p>
       </motion.div>
 
-      {/* Constraints context from TerraLayer */}
-      <motion.div variants={fadeUp} className="flex gap-4">
+      {/* Constraints context from TerraLayer (editable for standalone use) */}
+      <motion.div variants={fadeUp} className="flex flex-wrap gap-4 items-center">
         <div className="px-4 py-2 rounded-xl border flex items-center gap-2" style={{ background: "rgba(0,232,122,0.05)", borderColor: "rgba(0,232,122,0.2)" }}>
-           <span className="text-xs font-semibold text-green-500 uppercase tracking-wider">Terra Input:</span>
-           <span className="text-sm font-bold text-white">{soilType.replace("_", " ")}</span>
+           <span className="text-xs font-semibold text-green-500 uppercase tracking-wider">Soil Type:</span>
+           <select
+             value={soilType}
+             onChange={(e) => setSoilType(e.target.value)}
+             className="bg-transparent text-sm font-bold text-white outline-none cursor-pointer"
+           >
+             {SOIL_OPTIONS.map((opt) => (
+               <option key={opt.value} value={opt.value} className="bg-[#0b1610] text-white">
+                 {opt.label}
+               </option>
+             ))}
+           </select>
         </div>
         <div className="px-4 py-2 rounded-xl border flex items-center gap-2" style={{ background: "rgba(0,232,122,0.05)", borderColor: "rgba(0,232,122,0.2)" }}>
            <span className="text-xs font-semibold text-green-500 uppercase tracking-wider">Soil Quality:</span>
-           <span className="text-sm font-bold text-white">{soilQuality}/100</span>
+           <input
+             type="number"
+             min={0}
+             max={100}
+             value={soilQuality}
+             onChange={(e) => setSoilQuality(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+             className="w-14 bg-transparent text-sm font-bold text-white font-mono outline-none"
+           />
+           <span className="text-xs text-white/50">/100</span>
         </div>
       </motion.div>
 
@@ -285,12 +309,48 @@ export default function FathomLayer() {
                 </div>
               ))}
             </div>
-            {result.location_detected && (
-              <div className="mt-4 pt-4 border-t border-white/5 flex items-center gap-2">
-                <span className="text-[10px] uppercase font-bold text-white/30 tracking-[0.2em]">Price Data Origin:</span>
-                <span className="text-[10px] font-bold text-green-400/60">{result.location_detected}</span>
+            {(result.location_detected || result.price_source || result.budget_utilization_pct !== undefined) && (
+              <div className="mt-4 pt-4 border-t border-white/5 flex flex-wrap items-center gap-4">
+                {result.price_source && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase font-bold text-white/30 tracking-[0.2em]">Price Source:</span>
+                    <span className="text-[10px] font-bold text-emerald-accent">{result.price_source}</span>
+                  </div>
+                )}
+                {result.location_detected && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase font-bold text-white/30 tracking-[0.2em]">Region:</span>
+                    <span className="text-[10px] font-bold text-green-400/80">{result.location_detected}</span>
+                  </div>
+                )}
+                {result.budget_utilization_pct !== undefined && (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] uppercase font-bold text-white/30 tracking-[0.2em]">Budget Used:</span>
+                    <span className="text-[10px] font-bold text-harvest-gold">{result.budget_utilization_pct.toFixed(1)}%</span>
+                  </div>
+                )}
               </div>
             )}
+
+            {result.budget_exhausted && (
+              <div className="mt-4 p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>
+                  Budget exhausted before planting full acreage. Estimated additional budget to cover remaining land: <strong>{fmt(result.budget_shortfall_inr || 0)}</strong>.
+                </span>
+              </div>
+            )}
+
+            {result.budget_surplus_advisory && (
+              <div className="mt-4 p-3 rounded-xl border border-emerald-accent/20 bg-emerald-accent/5 text-white/70 text-xs flex items-center gap-2">
+                <Info className="w-4 h-4 text-emerald-accent shrink-0" />
+                <span>{result.budget_surplus_advisory}</span>
+              </div>
+            )}
+
+            <p className="mt-4 text-[11px] text-white/40">
+              Disclaimer: Recommendations are ML-generated estimates based on regional data and MSP/Agmarknet pricing. Consult a local agronomist before making cultivation investments.
+            </p>
 
             <div className="mt-6 flex justify-end gap-4">
               <button 

@@ -10,7 +10,7 @@ import pytest
 import numpy as np
 import joblib
 
-from .config import CFG, SUPPORTED_CROPS, SUPPORTED_SOIL_TYPES
+from ..config import CFG, SUPPORTED_CROPS, SUPPORTED_SOIL_TYPES
 
 # Skip entire module if models not yet trained
 pytestmark = pytest.mark.skipif(

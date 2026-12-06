@@ -13,6 +13,8 @@ import Dashboard from "./pages/Dashboard";
 import TerraLayer from "./pages/TerraLayer";
 import FathomLayer from "./pages/FathomLayer";
 import Logistics from "./pages/Logistics";
+import Reports from "./pages/Reports";
+import Settings from "./pages/Settings";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -67,6 +69,26 @@ const App = () => (
                 <ProtectedRoute>
                   <AppLayout>
                     <Logistics />
+                  </AppLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/reports"
+              element={
+                <ProtectedRoute>
+                  <AppLayout>
+                    <Reports />
+                  </AppLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/settings"
+              element={
+                <ProtectedRoute>
+                  <AppLayout>
+                    <Settings />
                   </AppLayout>
                 </ProtectedRoute>
               }

@@ -1,8 +1,10 @@
 import express from 'express';
-import { getRecommendations } from '../controllers/fathomController.js';
+import { getRecommendations, downloadPlanPdf } from '../controllers/fathomController.js';
+import { optionalProtect } from '../middleware/auth.js';
 
 const router = express.Router();
 
-router.post('/recommend', getRecommendations);
+router.post('/recommend', optionalProtect, getRecommendations);
+router.post('/plan-pdf', optionalProtect, downloadPlanPdf);
 
 export default router;

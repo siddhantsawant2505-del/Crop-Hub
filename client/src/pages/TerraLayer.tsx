@@ -4,6 +4,8 @@ import { Upload, Check, Leaf, AlertCircle, RefreshCw, Download, ArrowRight, Zap,
 import { useNavigate } from "react-router-dom";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { soilApi } from "@/lib/api";
+import { getApiError } from "@/context/AuthContext";
 
 const fadeUp = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.45 } } };
 
@@ -34,72 +36,68 @@ export default function TerraLayer() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [surveyWetness, setSurveyWetness] = useState<number>(5);
   const [surveyTexture, setSurveyTexture] = useState<string>("Unknown");
+  const [detectedCoords, setDetectedCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileUpload = (file: File) => {
+    setErrorMsg(null);
     setSelectedFile(file);
     setScanState("surveying"); // Move to Survey step instead of immediately uploading
   };
 
   const submitSurveyAndAnalyze = async () => {
     if (!selectedFile) return;
-    
+
+    setErrorMsg(null);
     setScanState("locating");
-    
-    // Attempt real geolocation
-    let lat = '34.05';
-    let lon = '-118.24';
-    
+
+    // Attempt real geolocation (fallback to Central India for regional soil/weather)
+    let lat = '21.1458';
+    let lon = '79.0882';
+    let coords: { lat: number; lon: number } | null = null;
+
     try {
-        const position: GeolocationPosition = await new Promise((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 });
-        });
-        lat = position.coords.latitude.toString();
-        lon = position.coords.longitude.toString();
+      const position: GeolocationPosition = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 });
+      });
+      lat = position.coords.latitude.toString();
+      lon = position.coords.longitude.toString();
+      coords = { lat: position.coords.latitude, lon: position.coords.longitude };
+      setDetectedCoords(coords);
     } catch (e) {
-        console.warn("Geolocation blocked or failed. Using defaults.", e);
+      console.warn("Geolocation blocked or failed. Using regional defaults.", e);
+      setDetectedCoords(null);
     }
-    
+
     setScanState("uploading");
-    await new Promise(r => setTimeout(r, 1500)); // Simulating processing time
-    
+
     try {
       const formData = new FormData();
       formData.append('soilImage', selectedFile);
-      console.log("Selected file:", selectedFile);
-      for (let pair of formData.entries()) {
-        console.log(pair[0], pair[1]);
-      }
-
       formData.append('lat', lat);
       formData.append('lon', lon);
       formData.append('survey', JSON.stringify({ texture: surveyTexture, wetness: surveyWetness }));
 
       setScanState("analyzing");
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:5000/api/soil/analyze', {
-        method: 'POST',
-        headers: {},
-        body: formData
-      });
-      
-      const data = await res.json();
-      
-      if(data.success && data.data.analysis.terraReport && !data.data.analysis.terraReport.error) {
-         setReportData(data.data.analysis.terraReport);
+      const { data } = await soilApi.analyze(formData);
+
+      if (data.success && data.data?.analysis?.terraReport && !data.data.analysis.terraReport.error) {
+        setReportData(data.data.analysis.terraReport);
+        setScanState("complete");
       } else {
-         const errorMsg = data.data?.analysis?.terraReport?.error || data.error || "Failed to get valid report from backend";
-         throw new Error(errorMsg);
+        const msg = data.data?.analysis?.terraReport?.error || data.error || "Failed to get valid report from backend";
+        throw new Error(msg);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const msg = err instanceof Error && !('isAxiosError' in err)
+        ? err.message
+        : getApiError(err);
       console.error("Analysis Failed:", err);
-      // Removed mock fallback to show real validation errors from AI
       setReportData(null);
-      setScanState("idle"); 
-      alert(err.message || "Analysis failed. Please try again.");
-    } finally {
-      if (scanState !== "idle") setScanState("complete");
+      setErrorMsg(msg || "Analysis failed. Please try again.");
+      setScanState("idle");
     }
   };
 
@@ -404,8 +402,10 @@ export default function TerraLayer() {
                <button onClick={() => {
                    navigate("/fathom", { 
                      state: { 
-                       soil_type: reportData.soil_type_raw || "Unknown", 
-                       soil_quality: reportData.soil_quality_score || 50 
+                       soil_type: reportData.soil_type_raw || "Alluvial_Soil", 
+                       soil_quality: reportData.soil_quality_score || 50,
+                       lat: detectedCoords?.lat ?? null,
+                       lon: detectedCoords?.lon ?? null,
                      } 
                    });
                  }}
@@ -414,15 +414,26 @@ export default function TerraLayer() {
                  Move to Fathom Layer <ArrowRight className="w-4 h-4" />
                </button>
                <div className="flex-1" />
-               <button onClick={() => { setScanState("idle"); setSelectedFile(null); }}
+               <button onClick={() => { setScanState("idle"); setSelectedFile(null); setErrorMsg(null); }}
                  className="flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-gray-400 hover:text-white hover:bg-white/5 transition-all">
                  <RefreshCw className="w-4 h-4" /> Scan Another
                </button>
             </div>
+
+            <p className="text-xs text-white/40 pt-2">
+              Note: CropHub uses GPS location solely to fetch regional weather and ISRIC soil profile data. AI soil estimates should be verified with a local agronomist before planting.
+            </p>
             
           </motion.div>
         )}
       </AnimatePresence>
+
+      {errorMsg && (
+        <div className="p-4 rounded-xl border border-red-500/20 bg-red-500/10 text-red-400 text-sm flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
     </motion.div>
   );
 }

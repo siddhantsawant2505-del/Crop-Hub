@@ -6,15 +6,15 @@ Tests /health, /recommend (valid + invalid), and /model-info.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import pytest_asyncio
 from fastapi.testclient import TestClient
 from httpx import AsyncClient, ASGITransport
 
-from .config import CFG
-from .optimizer import CropAllocation, FathomResult
+from ..config import CFG
+from ..optimizer import CropAllocation, FathomResult
 
 
 # ── Mock optimizer fixtures ────────────────────────────────────────────────────
@@ -51,14 +51,14 @@ def test_app():
     Import the FastAPI app, patch out model loading and optimizer,
     and return a synchronous TestClient.
     """
-    import app as fathom_app
+    from .. import app as fathom_app
 
     mock_opt = MagicMock()
-    mock_opt.optimise.return_value = _mock_result()
+    mock_opt.optimise = AsyncMock(return_value=_mock_result())
 
     with patch.object(fathom_app, "_optimizer", mock_opt):
         # Also patch model-info file
-        with patch("app.CFG") as mock_cfg:
+        with patch("fathom_layer.app.CFG") as mock_cfg:
             # Keep real CFG values but override MODELS_DIR
             mock_cfg.MODELS_DIR = CFG.MODELS_DIR
             mock_cfg.MIN_BUDGET_INR = CFG.MIN_BUDGET_INR

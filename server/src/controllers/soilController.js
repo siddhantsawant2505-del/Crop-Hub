@@ -13,7 +13,7 @@ export const analyzeSoil = async (req, res, next) => {
       });
     }
 
-    const { lat = 34.05, lon = -118.24, survey = '{"texture":"Unknown"}' } = req.body;
+    const { lat = 21.1458, lon = 79.0882, survey = '{"texture":"Unknown"}' } = req.body;
 
     const uploadResult = await uploadToS3(req.file, 'soil-images');
 
@@ -45,7 +45,7 @@ export const analyzeSoil = async (req, res, next) => {
     }
 
     soilAnalysis.mlPredictionData = terraReport;
-    soilAnalysis.status = 'completed';
+    soilAnalysis.status = terraReport?.error ? 'failed' : 'completed';
 
     await soilAnalysis.save();
 

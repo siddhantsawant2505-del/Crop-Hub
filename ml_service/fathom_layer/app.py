@@ -189,8 +189,8 @@ async def startup_event() -> None:
 def _auto_train() -> None:
     """Blocking auto-train called at startup when no models exist."""
     try:
-        from data_pipeline import DataPipeline
-        from train import ModelTrainer
+        from .data_pipeline import DataPipeline
+        from .train import ModelTrainer
         DataPipeline().run()
         ModelTrainer().train_all(retrain=False)
     except Exception as exc:
@@ -203,8 +203,8 @@ def _background_retrain() -> None:
     with _retrain_lock:
         global _optimizer
         try:
-            from data_pipeline import DataPipeline
-            from train import ModelTrainer
+            from .data_pipeline import DataPipeline
+            from .train import ModelTrainer
             DataPipeline().run()
             ModelTrainer().train_all(retrain=True)
             _optimizer = FathomOptimizer()

@@ -9,14 +9,19 @@ lerna-debug.log*
 
 # ── Dependencies ───────────────────────────────────────────────────────────────
 node_modules
+.pnpm-store/
 
 # ── Build outputs ──────────────────────────────────────────────────────────────
 dist
 dist-ssr
 *.local
+*.tsbuildinfo
+.vite/
 
 # ── Environment variables ──────────────────────────────────────────────────────
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 
@@ -24,6 +29,7 @@ dist-ssr
 coverage/
 playwright-report/
 test-results/
+vitest-report/
 
 # ── Editor directories and files ───────────────────────────────────────────────
 .vscode/*

@@ -1,0 +1,68 @@
+# Dependencies
+node_modules/
+venv/
+.venv/
+env/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+.env.local
+.env.*.local
+*.pem
+*accessKeys.csv
+
+# Python runtime & caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.ipynb
+.coverage
+htmlcov/
+
+# ML models, datasets & runtime DBs
+*.keras
+*.h5
+*.pt
+*.pth
+*.onnx
+*.tflite
+*.pkl
+*.joblib
+ml_service/terra_layer/dataset/
+ml_service/terra_layer/evaluation/
+ml_service/fathom_layer/data/raw/
+ml_service/fathom_layer/data/processed/
+ml_service/fathom_layer/data/prices_cache.db
+ml_service/fathom_layer/evaluation/
+ml_service/**/models/checkpoints/
+ml_service/**/logs/
+
+# Build outputs & uploads
+client/dist/
+client/dist-ssr/
+server/uploads/
+*.tsbuildinfo
+*.zip
+*.tar.gz
+*.tar.bz2
+*.rar
+*.7z
+
+# Logs & OS/Editor noise
+*.log
+logs/
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.gemini/

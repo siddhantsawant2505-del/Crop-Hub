@@ -1,4 +1,5 @@
 import axios from 'axios';
+import CropPlan from '../models/CropPlan.js';
 
 const FATHOM_LAYER_URL = process.env.FATHOM_LAYER_URL || 'http://localhost:8000/fathom';
 
@@ -22,9 +23,39 @@ export const getRecommendations = async (req, res, next) => {
       lon: lon ? Number(lon) : null
     });
 
+    const fathomData = response.data;
+
+    // Persist plan for authenticated users so Dashboard & Reports show real Fathom plans
+    if (req.user && Array.isArray(fathomData?.allocations) && fathomData.allocations.length > 0) {
+      try {
+        await CropPlan.create({
+          user: req.user._id,
+          budget: Number(budget_inr),
+          landSize: Number(land_acres),
+          allocations: fathomData.allocations.map((a) => ({
+            name: a.crop,
+            acres: a.acres,
+            cost: a.cost,
+            expectedRevenue: a.revenue,
+            color: a.color || '#00e87a',
+          })),
+          summary: {
+            totalAllocated: fathomData.total_acres || 0,
+            totalCost: fathomData.total_cost || 0,
+            totalRevenue: fathomData.total_revenue || 0,
+            expectedProfit: fathomData.expected_profit || 0,
+          },
+          mlOptimizationData: fathomData,
+          status: 'active',
+        });
+      } catch (dbErr) {
+        console.warn('Could not persist Fathom CropPlan:', dbErr.message);
+      }
+    }
+
     res.status(200).json({
       success: true,
-      data: response.data
+      data: fathomData
     });
   } catch (error) {
     if (error.response) {
@@ -43,5 +74,31 @@ export const getRecommendations = async (req, res, next) => {
       console.error('Fathom controller error:', error.message);
       next(error);
     }
+  }
+};
+
+export const downloadPlanPdf = async (req, res, next) => {
+  try {
+    const response = await axios.post(`${FATHOM_LAYER_URL}/plan-pdf`, req.body, {
+      responseType: 'arraybuffer',
+      timeout: 30000,
+    });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'attachment; filename=CropHub_Fathom_Plan.pdf');
+    return res.status(200).send(Buffer.from(response.data));
+  } catch (error) {
+    if (error.response) {
+      return res.status(error.response.status).json({
+        success: false,
+        message: 'Failed to generate Fathom PDF report',
+      });
+    }
+    if (error.request) {
+      return res.status(503).json({
+        success: false,
+        message: 'Fathom Layer is unavailable',
+      });
+    }
+    next(error);
   }
 };

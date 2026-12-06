@@ -22,6 +22,7 @@ interface AuthContextValue extends AuthState {
   login: (email: string, password: string, remember?: boolean) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   logout: () => void;
+  refreshUser: () => Promise<void>;
 }
 
 // ── Storage helpers ───────────────────────────────────────────────────────────
@@ -103,8 +104,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState({ user: null, token: null, isAuthenticated: false, isLoading: false });
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    const { data } = await authApi.getMe();
+    const updated = data.data.user;
+    if (localStorage.getItem(TOKEN_KEY)) {
+      localStorage.setItem(USER_KEY, JSON.stringify(updated));
+    } else if (sessionStorage.getItem(TOKEN_KEY)) {
+      sessionStorage.setItem(USER_KEY, JSON.stringify(updated));
+    }
+    setState((s) => ({ ...s, user: updated }));
+  }, []);
+
   return (
-    <AuthContext.Provider value={{ ...state, login, register, logout }}>
+    <AuthContext.Provider value={{ ...state, login, register, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

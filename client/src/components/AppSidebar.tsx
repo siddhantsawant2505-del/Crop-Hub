@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { NavLink, Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  LayoutDashboard, Layers, BarChart3, Truck,
+  LayoutDashboard, Layers, BarChart3, Truck, FileText,
   ChevronLeft, ChevronRight, Sprout, Settings,
   LogOut, ChevronUp,
 } from "lucide-react";
@@ -13,6 +13,7 @@ const navItems = [
   { title: "Terra Layer", path: "/terra", icon: Layers },
   { title: "Fathom Layer", path: "/fathom", icon: BarChart3 },
   { title: "Logistics", path: "/logistics", icon: Truck },
+  { title: "Reports", path: "/reports", icon: FileText },
 ];
 
 function getInitials(name: string): string {

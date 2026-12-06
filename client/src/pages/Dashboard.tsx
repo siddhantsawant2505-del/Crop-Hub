@@ -23,7 +23,7 @@ const quickActions = [
   { label: "Scan Soil",      icon: Layers,    path: "/terra",     color: "#00e87a", bg: "rgba(0, 232, 122, 0.1)" },
   { label: "Plan Budget",    icon: BarChart3,  path: "/fathom",    color: "#ffb955", bg: "rgba(255, 185, 85, 0.1)" },
   { label: "Check Markets",  icon: Truck,      path: "/logistics", color: "#00e87a", bg: "rgba(0, 232, 122, 0.1)" },
-  { label: "View Reports",   icon: FileText,   path: "#",          color: "rgba(186, 203, 186, 0.6)", bg: "rgba(255, 255, 255, 0.05)" },
+  { label: "View Reports",   icon: FileText,   path: "/reports",   color: "rgba(186, 203, 186, 0.8)", bg: "rgba(255, 255, 255, 0.05)" },
 ];
 
 export default function Dashboard() {
@@ -33,6 +33,7 @@ export default function Dashboard() {
   const today = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
 
   const [weather, setWeather] = useState<any>(null);
+  const [weatherLabel, setWeatherLabel] = useState<string>("LIVE WEATHER");
   const [plans, setPlans] = useState<any[]>([]);
   const [marketInsights, setMarketInsights] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,8 +42,19 @@ export default function Dashboard() {
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
-        // Fetch weather
-        const weatherRes = await axios.get("https://api.open-meteo.com/v1/forecast?latitude=18.5204&longitude=73.8567&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m&timezone=auto");
+        // Resolve coordinates from user profile -> default Pune
+        const coords = user?.farmLocation?.coordinates;
+        let lat = 18.5204;
+        let lon = 73.8567;
+        let locLabel = "PUNE, MH (DEFAULT)";
+        if (coords && (coords[0] !== 0 || coords[1] !== 0)) {
+          lon = coords[0];
+          lat = coords[1];
+          locLabel = user?.farmLocation?.address?.toUpperCase() || `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+        }
+        setWeatherLabel(locLabel);
+
+        const weatherRes = await axios.get(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m&timezone=auto`);
         setWeather(weatherRes.data.current);
 
         // Fetch crop plans
@@ -54,8 +66,13 @@ export default function Dashboard() {
         // Fetch market insights
         const marketRes = await marketApi.getAnalyses();
         if (marketRes.data?.success) {
-          const analyses = marketRes.data.data.analyses;
-          const insights = analyses.slice(0, 3).map((a: any) => `${a.crop} recommendation: ${a.recommendation.action}`);
+          const analyses = marketRes.data.data.analyses || [];
+          const insights = analyses.slice(0, 3).map((a: any) => {
+            const top = a.markets?.find((m: any) => m.best) || a.markets?.[0];
+            const marketName = a.bestMarket || top?.name || "Best Mandi";
+            const profitStr = top?.trueProfit ? ` (${top.trueProfit} net)` : "";
+            return `${a.cropType || "Crop"}: Sell at ${marketName}${profitStr}`;
+          });
           setMarketInsights(insights.length > 0 ? insights : ["No recent market insights available"]);
         }
       } catch (err) {
@@ -66,11 +83,11 @@ export default function Dashboard() {
     };
 
     fetchDashboardData();
-  }, []);
+  }, [user]);
 
   const activeCrops = plans.flatMap(plan => 
-    plan.allocations.map((a: any) => ({ 
-      n: a.crop, 
+    (plan.allocations || []).map((a: any) => ({ 
+      n: a.name || a.crop || "Crop", 
       a: a.acres, 
       s: plan.status === 'active' ? 'Growing' : plan.status 
     }))
@@ -103,7 +120,7 @@ export default function Dashboard() {
         </div>
         <div className="flex items-center justify-between mb-8 relative z-10">
           <h2 className="text-xs font-bold uppercase tracking-[0.2em] text-white/40">Today's Conditions</h2>
-          <span className="text-xs text-white/20 font-mono">PUNE, MH • UPDATED 2M AGO</span>
+          <span className="text-xs text-white/20 font-mono">{weatherLabel} • LIVE</span>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-8 relative z-10">
           {[

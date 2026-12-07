@@ -1,6 +1,37 @@
 # CropHub — Server
 
-The central **Node.js / Express** REST API for CropHub. Handles user authentication, MongoDB persistence, image uploads, and acts as a **secure proxy** to the unified Python ML service (`ml_service/`).
+The central **Node.js / Express** REST API for CropHub. Handles JWT authentication, MongoDB persistence, AES-256-CBC budget encryption, soil image uploads (AWS S3 with automatic local fallback), and proxying to the unified Python ML service (`ml_service/`).
+
+---
+
+## Quick Start (New Device)
+
+1. **Install dependencies:**
+   ```powershell
+   cd server
+   npm install
+   ```
+2. **Create `.env` from template:**
+   ```powershell
+   Copy-Item .env.example .env    # macOS/Linux: cp .env.example .env
+   ```
+3. **Fill in required values in `server/.env`** (see [Environment Variables](#environment-variables) below):
+   - Set `MONGODB_URI` (MongoDB Atlas or local MongoDB).
+   - Set `JWT_SECRET`.
+   - Set `ENCRYPTION_KEY` (**exact 32 characters**) and `ENCRYPTION_IV` (**exact 16 characters**).
+   - Ensure `TERRA_LAYER_URL`, `FATHOM_LAYER_URL`, and `LOGISTICS_LAYER_URL` point to `http://localhost:8000/<layer>`.
+4. **Seed demo user (optional):**
+   ```powershell
+   npm run seed    # creates demo@crophub.com / password123
+   ```
+5. **Start the server:**
+   ```powershell
+   npm run dev     # development (nodemon on port 5000)
+   # npm start     # production
+   ```
+   Verify with `GET http://localhost:5000/api/health`.
+
+For full setup including Python ML model training, see the [root README](../README.md).
 
 ---
 
@@ -8,20 +39,20 @@ The central **Node.js / Express** REST API for CropHub. Handles user authenticat
 
 | Package | Version | Purpose |
 |---|---|---|
-| `express` | 4.18 | HTTP framework |
-| `mongoose` | 8.0 | MongoDB ODM |
-| `jsonwebtoken` | 9.0 | JWT creation + verification |
-| `bcryptjs` | 2.4 | Password hashing |
-| `multer` | 1.4 | Multipart image upload (in-memory) |
-| `axios` | 1.6 | HTTP proxy calls to ML service |
-| `cors` | 2.8 | Cross-origin request control |
-| `helmet` | 7.1 | Secure HTTP headers |
-| `express-rate-limit` | 7.1 | Per-IP rate limiting |
-| `express-validator` | 7.0 | Request input validation |
-| `morgan` | 1.10 | HTTP request logging (dev) |
-| `aws-sdk` | 2.x | Optional S3 image storage |
-| `dotenv` | 16.x | Environment variable loading |
-| `nodemon` | 3.0 | Dev auto-reload |
+| `express` | ^4.18.2 | HTTP framework |
+| `mongoose` | ^8.0.0 | MongoDB ODM |
+| `jsonwebtoken` | ^9.0.2 | JWT signing & verification |
+| `bcryptjs` | ^2.4.3 | Password hashing |
+| `multer` | ^1.4.5-lts.1 | Multipart image upload (memory storage, 10MB max) |
+| `form-data` | ^4.0.5 | Multipart proxy to Terra Layer |
+| `axios` | ^1.6.2 | HTTP client to unified ML service |
+| `aws-sdk` | ^2.1491.0 | Optional S3 storage (auto-falls back to `server/uploads/`) |
+| `cors` | ^2.8.5 | CORS origin enforcement (`CORS_ORIGIN`) |
+| `helmet` | ^7.1.0 | Security HTTP headers |
+| `express-rate-limit` | ^7.1.5 | 100 req / 15 min per IP on `/api/` |
+| `express-validator` | ^7.0.1 | Request validation |
+| `morgan` | ^1.10.0 | HTTP request logging (development) |
+| `dotenv` | ^16.3.1 | Environment variable loading (`import 'dotenv/config'`) |
 
 ---
 
@@ -29,11 +60,14 @@ The central **Node.js / Express** REST API for CropHub. Handles user authenticat
 
 ```
 server/
+├── .env.example
+├── .gitignore
 ├── package.json
 └── src/
-    ├── server.js                   # App factory + startup (port 5000)
+    ├── server.js                   # Express app setup + startup (port 5000)
     ├── config/
-    │   └── db.js                   # Mongoose connection to MongoDB Atlas
+    │   ├── constants.js            # File upload rules & defaults
+    │   └── db.js                   # Cached Mongoose MongoDB connection
     ├── routes/
     │   ├── authRoutes.js           # /api/auth
     │   ├── soilRoutes.js           # /api/soil
@@ -42,22 +76,22 @@ server/
     │   ├── fathomRoutes.js         # /api/fathom
     │   └── logisticsRoutes.js      # /api/logistics
     ├── controllers/
-    │   ├── authController.js       # Register, login, JWT issuance
-    │   ├── soilController.js       # Image proxy → Terra Layer + DB persistence
-    │   ├── cropController.js       # Crop metadata queries
-    │   ├── marketController.js     # Market price lookups
-    │   ├── fathomController.js     # Proxy → /fathom/recommend
-    │   └── logisticsController.js  # Proxy → /logistics/optimize, /mandis/nearby
+    │   ├── authController.js       # register, login, getMe, updateProfile
+    │   ├── soilController.js       # Image upload + Terra proxy + SoilAnalysis DB save
+    │   ├── fathomController.js     # Fathom proxy + CropPlan DB save + /plan-pdf proxy
+    │   ├── logisticsController.js  # Logistics proxy + MarketAnalysis DB save
+    │   ├── cropController.js       # Saved CropPlan queries & status updates
+    │   └── marketController.js     # Saved MarketAnalysis queries
     ├── middleware/
-    │   ├── auth.js                 # protect() — JWT verification middleware
-    │   ├── upload.js               # Multer config (memoryStorage)
-    │   ├── validation.js           # express-validator rule chains
-    │   └── errorHandler.js         # Centralised JSON error formatter
-    ├── models/                     # Mongoose schemas (User, SoilAnalysis)
-    ├── services/                   # Business logic helpers
-    ├── utils/                      # Shared utility functions
+    │   ├── auth.js                 # protect() & optionalProtect() JWT middleware
+    │   ├── upload.js               # Multer JPEG/PNG memory upload
+    │   ├── validation.js           # express-validator rules
+    │   └── errorHandler.js         # JSON error handler
+    ├── models/                     # User, SoilAnalysis, CropPlan, MarketAnalysis
+    ├── services/                   # s3Service (S3 + local fallback), mlService, marketService
+    ├── utils/                      # encryption (AES-256-CBC), logger, seedData
     └── scripts/
-        └── initDb.js               # Database seeding
+        └── initDb.js               # Database initialization & demo user seeding
 ```
 
 ---
@@ -65,132 +99,82 @@ server/
 ## API Reference
 
 ### `GET /api/health`
-Returns server status and timestamp. No auth required.
-
----
+Returns server status and timestamp.
 
 ### Authentication — `/api/auth`
-
 | Method | Endpoint | Auth | Body / Notes |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | ❌ | `{ name, email, password }` → returns JWT + user |
-| `POST` | `/api/auth/login` | ❌ | `{ email, password }` → returns JWT |
-| `POST` | `/api/auth/logout` | ✅ | Clears session |
-
-Passwords hashed with **bcryptjs** (salt rounds = 10). Tokens signed with `JWT_SECRET`, expire after `JWT_EXPIRE` (default `30d`).
-
----
+| `POST` | `/api/auth/register` | Public | `{ name, email, password }` → returns user + JWT |
+| `POST` | `/api/auth/login` | Public | `{ email, password }` → returns user + JWT |
+| `GET` | `/api/auth/me` | Bearer | Current user profile (`landSize`, `farmLocation`, etc.) |
+| `PUT` | `/api/auth/profile` | Bearer | Update `{ name?, landSize?, farmLocation?, budget? }` |
 
 ### Soil Analysis — `/api/soil`
-
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/soil/analyze` | ❌ | `multipart/form-data`: `soilImage` file + `lat`, `lon`, `survey` JSON |
-| `GET` | `/api/soil/` | ✅ | All past analyses for the authenticated user |
-| `GET` | `/api/soil/:id` | ✅ | Single analysis by MongoDB `_id` |
-
-**Proxy flow:** Multer reads the image into memory → `soilController` builds a `FormData` payload → `axios.post` to `TERRA_LAYER_URL/api/analyze` → response returned directly to client.
-
----
+| `POST` | `/api/soil/analyze` | Optional Bearer | `multipart/form-data`: `soilImage`, `lat`, `lon`, `survey` → proxies to `/terra/api/analyze` and saves `SoilAnalysis` |
+| `GET` | `/api/soil` | Bearer | Paginated soil analyses for authenticated user |
+| `GET` | `/api/soil/:id` | Bearer | Single soil analysis by `_id` |
 
 ### Fathom — `/api/fathom`
-
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/fathom/recommend` | ❌ | `{ soil_type, soil_quality, land_acres, budget_inr, lat?, lon? }` |
+| `POST` | `/api/fathom/recommend` | Optional Bearer | Proxies to `/fathom/recommend`; saves `CropPlan` when authenticated |
+| `POST` | `/api/fathom/plan-pdf` | Optional Bearer | Proxies to `/fathom/plan-pdf` and streams `CropHub_Fathom_Plan.pdf` |
 
-**Proxy flow:** `fathomController` → `axios.post` to `FATHOM_LAYER_URL/recommend`.
-
----
+### Crop Plans — `/api/crop`
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/crop/plan` | Bearer | Legacy crop plan creation |
+| `GET` | `/api/crop/plans` | Bearer | Paginated active/saved `CropPlan` records |
+| `GET` | `/api/crop/plans/:id` | Bearer | Single `CropPlan` by `_id` |
+| `PATCH` | `/api/crop/plans/:id/status` | Bearer | Update status (`draft`, `active`, `completed`, `archived`) |
 
 ### Logistics — `/api/logistics`
-
 | Method | Endpoint | Auth | Description |
 |---|---|---|---|
-| `POST` | `/api/logistics/optimize` | ❌ | `{ lat, lon, allocations, quantity_qtl, radius_km }` — full mandi arbitrage |
-| `POST` | `/api/logistics/mandis/nearby` | ❌ | `{ lat, lon, radius_km }` — map pin data only |
-| `GET` | `/api/logistics/crops` | ❌ | Supported crops + Agmarknet commodity names + MSP prices |
-| `GET` | `/api/logistics/fees` | ❌ | Fee structure (transport rate, commission %, etc.) |
+| `POST` | `/api/logistics/optimize` | Optional Bearer | Proxies to `/logistics/optimize`; saves `MarketAnalysis` when authenticated |
+| `POST` | `/api/logistics/mandis/nearby` | Public | Proxies to `/logistics/mandis/nearby` |
+| `GET` | `/api/logistics/crops` | Public | Proxies to `/logistics/crops` |
+| `GET` | `/api/logistics/config/fees` | Public | Proxies to `/logistics/config/fees` |
 
-**Proxy flow:** `logisticsController` → `axios` to `LOGISTICS_LAYER_URL/*`. Wraps response in `{ success: true, data: ... }`.
-
----
-
-### Market & Crop Metadata
-
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/api/market/` | Live crop market prices (Agmarknet or MSP fallback) |
-| `GET` | `/api/crop/` | Supported crops with cost, soil compatibility, season |
-
----
-
-## Middleware Stack
-
-The following middleware is applied globally to every `app.use('/api/', ...)` request, in order:
-
-```
-Request
-  → helmet()               — secure HTTP headers
-  → rateLimit()            — 100 req / 15 min per IP
-  → cors()                 — origin check (CORS_ORIGIN env var)
-  → express.json()         — JSON body parsing
-  → morgan('dev')          — request logging (dev only)
-  → [route handler]
-  → errorHandler()         — catch-all JSON error formatter
-```
-
-Protected routes additionally call `protect()` before the controller, which verifies the `Authorization: Bearer <token>` header.
+### Market History — `/api/market`
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| `POST` | `/api/market/analyze` | Bearer | Legacy market analysis |
+| `GET` | `/api/market/analyses` | Bearer | Paginated `MarketAnalysis` records |
+| `GET` | `/api/market/prices` | Bearer | Legacy crop price stub |
 
 ---
 
 ## Environment Variables
 
-Create `server/.env` (never commit — gitignored):
+Copy `server/.env.example` to `server/.env` (gitignored):
 
-```env
-# Server
-NODE_ENV=development
-PORT=5000
-
-# MongoDB
-MONGODB_URI=mongodb+srv://<user>:<password>@cluster.mongodb.net/crophub
-
-# JWT
-JWT_SECRET=your_long_random_secret_here
-JWT_EXPIRE=30d
-
-# Encryption (AES-256-CBC — used for sensitive field encryption)
-ENCRYPTION_KEY=your_64_char_hex_key
-ENCRYPTION_IV=your_32_char_hex_iv
-
-# CORS
-CORS_ORIGIN=http://localhost:8080
-
-# AWS S3 (optional — for image storage)
-AWS_ACCESS_KEY_ID=your_key_id
-AWS_SECRET_ACCESS_KEY=your_secret_key
-AWS_REGION=ap-south-1
-AWS_S3_BUCKET=your-bucket-name
-
-# Unified ML Service URLs
-TERRA_LAYER_URL=http://localhost:8000/terra
-FATHOM_LAYER_URL=http://localhost:8000/fathom
-LOGISTICS_LAYER_URL=http://localhost:8000/logistics
-```
+| Variable | Required | Notes |
+|---|---|---|
+| `PORT` | Yes | Default `5000` |
+| `NODE_ENV` | Yes | `development` or `production` |
+| `MONGODB_URI` | Yes | MongoDB Atlas SRV or local URI |
+| `JWT_SECRET` | Yes | Long random string |
+| `JWT_EXPIRE` | Yes | Default `30d` |
+| `ENCRYPTION_KEY` | Yes | **Exact 32 characters** (`aes-256-cbc` key) |
+| `ENCRYPTION_IV` | Yes | **Exact 16 characters** (`aes-256-cbc` IV) |
+| `TERRA_LAYER_URL` | Yes | Default `http://localhost:8000/terra` |
+| `FATHOM_LAYER_URL` | Yes | Default `http://localhost:8000/fathom` |
+| `LOGISTICS_LAYER_URL` | Yes | Default `http://localhost:8000/logistics` |
+| `CORS_ORIGIN` | Yes | `http://localhost:8080` in dev; HTTPS client origin in production |
+| `USE_LOCAL_STORAGE` | Optional | Set `true` to store soil images in `server/uploads/` without AWS S3 |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_S3_BUCKET` | Optional | Used when `USE_LOCAL_STORAGE` is not `true` and keys are non-placeholder |
 
 ---
 
 ## Scripts
 
-```bash
-npm install            # install dependencies
-
-npm run dev            # start with nodemon (auto-reload)
-npm start              # start without auto-reload (production)
-npm run seed           # seed the database (runs initDb.js)
-npm run init-db        # alias for seed
+```powershell
+npm install      # install dependencies
+npm run dev      # start with nodemon (auto-reload, port 5000)
+npm start        # start in production mode (node src/server.js)
+npm run seed     # seed demo user (runs src/scripts/initDb.js)
+npm run init-db  # alias for seed
 ```
-
-Server listens on `http://localhost:5000`.  
-Health check: `GET http://localhost:5000/api/health`
